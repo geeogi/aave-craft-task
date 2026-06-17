@@ -3,11 +3,13 @@
 -- Retention is whether the user also has balance >= 100 USD in later observation weeks.
 -- https://dune.com/queries/7679077
 
+-- Technique for holding params --
 WITH params AS (
     SELECT
         100 AS min_balance_usd,
         TIMESTAMP '2026-03-30' AS min_cohort_week
 ),
+-- Get user summed balances weekly --
 weekly_user_balances AS (
     SELECT
         week,
@@ -18,6 +20,7 @@ weekly_user_balances AS (
         week,
         user
 ),
+-- Identify cohorts by first-week-above-threshold --
 user_cohorts AS (
     SELECT
         user,
@@ -27,6 +30,7 @@ user_cohorts AS (
     WHERE current_balance_usd >= params.min_balance_usd
     GROUP BY user
 ),
+-- Identify unique cohorts after V4 launch date --
 analysis_cohorts AS (
     SELECT
         user,
@@ -35,6 +39,7 @@ analysis_cohorts AS (
     CROSS JOIN params
     WHERE cohort_week >= params.min_cohort_week
 ),
+-- Cohort size utility --
 cohort_sizes AS (
     SELECT
         cohort_week,
@@ -42,11 +47,13 @@ cohort_sizes AS (
     FROM analysis_cohorts
     GROUP BY cohort_week
 ),
+-- Observation weeks utility --
 observation_weeks AS (
     SELECT DISTINCT
         week
     FROM weekly_user_balances
 ),
+-- List of all weeks utility --
 cohort_week_spine AS (
     SELECT
         analysis_cohorts.cohort_week,
@@ -56,6 +63,7 @@ cohort_week_spine AS (
     INNER JOIN observation_weeks
         ON observation_weeks.week >= analysis_cohorts.cohort_week
 ),
+-- User balances per week --
 cohort_balances_by_week AS (
     SELECT
         cohort_week_spine.cohort_week,
@@ -67,6 +75,7 @@ cohort_balances_by_week AS (
         ON cohort_week_spine.user = weekly_user_balances.user
        AND cohort_week_spine.observation_week = weekly_user_balances.week
 ),
+-- Retention counted as balance>threshold, counted -- 
 retention_by_week AS (
     SELECT
         cohort_balances_by_week.cohort_week,
@@ -77,6 +86,7 @@ retention_by_week AS (
     FROM cohort_balances_by_week
     INNER JOIN cohort_sizes
         ON cohort_balances_by_week.cohort_week = cohort_sizes.cohort_week
+    -- Cross join to enable params in COUNT_IF --
     CROSS JOIN params
     GROUP BY
         cohort_balances_by_week.cohort_week,

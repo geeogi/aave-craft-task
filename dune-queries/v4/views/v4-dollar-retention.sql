@@ -10,6 +10,7 @@ WITH params AS (
         100 AS min_balance_usd,
         TIMESTAMP '2026-03-30' AS min_cohort_week
 ),
+-- User's weekly positions --
 weekly_positions AS (
     SELECT
         week,
@@ -22,6 +23,7 @@ weekly_positions AS (
         current_position_usd
     FROM dune.geeogi_team.result_aave_v4_ethereum_user_balances_weekly
 ),
+-- User's weekly aggregated balances --
 weekly_user_balances AS (
     SELECT
         week,
@@ -32,6 +34,7 @@ weekly_user_balances AS (
         week,
         user
 ),
+-- User cohorts grouped by their first >threshold balance week --
 user_cohorts AS (
     SELECT
         user,
@@ -41,6 +44,7 @@ user_cohorts AS (
     WHERE current_balance_usd >= params.min_balance_usd
     GROUP BY user
 ),
+-- Filter cohorts from V4 launch date --
 analysis_cohorts AS (
     SELECT
         user,
@@ -49,6 +53,7 @@ analysis_cohorts AS (
     CROSS JOIN params
     WHERE cohort_week >= params.min_cohort_week
 ),
+-- Count cohort sizes by week --
 cohort_sizes AS (
     SELECT
         cohort_week,
@@ -56,6 +61,7 @@ cohort_sizes AS (
     FROM analysis_cohorts
     GROUP BY cohort_week
 ),
+-- Calc cohort starting dollars (sum of cohort user balances at week) --
 cohort_start_values AS (
     SELECT
         analysis_cohorts.cohort_week,
@@ -66,11 +72,13 @@ cohort_start_values AS (
        AND analysis_cohorts.cohort_week = weekly_positions.week
     GROUP BY analysis_cohorts.cohort_week
 ),
+-- Utility table for all weeks --
 observation_weeks AS (
     SELECT DISTINCT
         week
     FROM weekly_positions
 ),
+-- Getting asset prices per week -- 
 cohort_week_asset_prices AS (
     SELECT DISTINCT
         week,
@@ -80,6 +88,7 @@ cohort_week_asset_prices AS (
         asset_price_usd AS cohort_price_usd
     FROM weekly_positions
 ),
+-- Generate a row for each user and week of their cohort, with a column for their cohort week --
 cohort_user_weeks AS (
     SELECT
         analysis_cohorts.cohort_week,
@@ -96,6 +105,10 @@ cohort_position_values_by_week AS (
         cohort_user_weeks.observation_week,
         cohort_user_weeks.user,
         COALESCE(weekly_positions.current_supplied_amount, 0) AS observation_amount,
+        -- Bug: The price could be NULL here if there was no pricing for this reserve/spoke --
+        -- or if no users held a position during the week --
+        -- at the start of the cohort --
+        -- Fix: Prices should be sourced from asset reference, not weekly balances --
         COALESCE(cohort_week_asset_prices.cohort_price_usd, 0) AS cohort_price_usd
     FROM cohort_user_weeks
     LEFT JOIN weekly_positions
@@ -107,6 +120,7 @@ cohort_position_values_by_week AS (
        AND weekly_positions.reserveId = cohort_week_asset_prices.reserveId
        AND weekly_positions.address = cohort_week_asset_prices.address
 ),
+-- Sum cohort balance through weeks --
 retention_values_by_week AS (
     SELECT
         cohort_week,
@@ -138,6 +152,7 @@ SELECT
     cohort_sizes.cohort_users,
     cohort_start_values.cohort_start_balance_usd,
     retention_values_by_week.retained_balance_usd,
+    -- Calc retention as observation sum over cohort start sum --
     retention_values_by_week.retained_balance_usd * 100.0 / cohort_start_values.cohort_start_balance_usd AS retained_balance_pct
 FROM retention_values_by_week
 INNER JOIN cohort_sizes

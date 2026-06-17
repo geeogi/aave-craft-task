@@ -168,6 +168,7 @@ weekly_rate_events AS (
         spoke,
         reserveId,
         date_trunc('week', evt_block_time) AS week,
+        -- Take shares:amount ratio from supply/withdraw events --
         CAST(amount_raw AS DOUBLE) / NULLIF(CAST(shares_raw AS DOUBLE), 0) AS amount_per_share,
         ROW_NUMBER() OVER (
             PARTITION BY spoke, reserveId, date_trunc('week', evt_block_time)
@@ -184,6 +185,7 @@ weekly_amount_per_share AS (
         week,
         amount_per_share
     FROM weekly_rate_events
+    -- Take latest shares:amount ratio per week --
     WHERE rate_rank = 1
 ),
 weekly_asset_prices AS (
@@ -222,6 +224,8 @@ carried_amount_per_share AS (
         reserve_weeks.spoke,
         reserve_weeks.reserveId,
         reserve_weeks.week,
+        -- Get latest known shares:amount ratio for week --
+        -- If current week is null, this will select latest known previous week --
         COALESCE(MAX_BY(weekly_amount_per_share.amount_per_share, weekly_amount_per_share.week), 1) AS amount_per_share
     FROM reserve_weeks
     LEFT JOIN weekly_amount_per_share

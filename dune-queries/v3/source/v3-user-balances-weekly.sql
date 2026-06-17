@@ -101,9 +101,13 @@ weekly_scaled_balances AS (
         user_week_spine.decimals,
         user_week_spine.week,
         user_week_spine.user,
+        -- SUM OVER windowing function takes a result set and performs --
+        -- running sum. We partition by reserve/user because we want a sum --
+        -- per reserve/user. --
         SUM(COALESCE(user_scaled_transfers.scaled_amount_delta_raw, 0)) OVER (
             PARTITION BY user_week_spine.reserve, user_week_spine.user
             ORDER BY user_week_spine.week
+            -- Window describes all rows before *current* row --
             ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW
         ) AS current_scaled_balance_raw
     FROM user_week_spine
